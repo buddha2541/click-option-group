@@ -1,0 +1,53 @@
+name: Merge upstream master
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_name:
+        description: 'Branch to update with upstream master'
+        required: true
+      upstream_repo:
+        description: 'Upstream repository (owner/repo)'
+        required: true
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.branch_name }}
+      - name: Merge upstream master into branch
+        env:
+          BRANCH_NAME: ${{ inputs.branch_name }}
+          UPSTREAM_REPO: ${{ inputs.upstream_repo }}
+        run: |
+          set -euo pipefail
+          git config user.name "buddha2541"
+          git config user.email "139111522+buddha2541@users.noreply.github.com"
+          git fetch "https://github.com/$UPSTREAM_REPO.git" master
+          if git merge FETCH_HEAD -m "Merge upstream master into $BRANCH_NAME"; then
+            echo "Merge completed cleanly."
+          else
+            echo "Merge conflicts detected:"
+            git diff --name-only --diff-filter=U
+            for f in src/click_option_group/_core.py tests/test_click_option_group.py; do
+              if git diff --name-only --diff-filter=U | grep -qx "$f"; then
+                echo "Resolving $f in favor of the branch (ours)."
+                git checkout --ours -- "$f"
+                git add "$f"
+              fi
+            done
+            remaining="$(git diff --name-only --diff-filter=U || true)"
+            if [ -n "$remaining" ]; then
+              echo "Unresolved conflicts remain in other files:"
+              echo "$remaining"
+              git merge --abort
+              exit 1
+            fi
+            git commit -m "Merge upstream master into $BRANCH_NAME"
+          fi
+          git push origin "$BRANCH_NAME"
